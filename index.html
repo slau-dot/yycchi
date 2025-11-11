@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>成語配對遊戲</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 使用 Noto Sans TC 作為中文字體，如果無法載入，則使用系統預設的無襯線字體 */
+        body {
+            font-family: 'Noto Sans TC', Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+            background-color: #f7f9fc;
+        }
+        .card {
+            transition: all 0.3s ease;
+            cursor: pointer;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+            user-select: none;
+        }
+        .card:not(.matched):hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+        }
+        .selected {
+            border: 3px solid #3b82f6 !important; /* Blue 500 */
+            background-color: #eff6ff !important; /* Blue 50 */
+        }
+        .matched {
+            cursor: default;
+            opacity: 0.6;
+            background-color: #d1fae5 !important; /* Green 100 */
+            border: 1px solid #10b981 !important; /* Green 500 */
+            pointer-events: none; /* Disable click events */
+        }
+        .incorrect {
+            animation: shake 0.5s;
+            border: 3px solid #ef4444 !important; /* Red 500 */
+            background-color: #fee2e2 !important; /* Red 100 */
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-5px); }
+            40%, 80% { transform: translateX(5px); }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto">
+        <h1 class="text-4xl font-bold text-gray-800 text-center mb-2">成語配對挑戰</h1>
+        <p class="text-center text-gray-600 mb-6">點擊一個成語和一個解釋來進行配對。祝您好運！</p>
+
+        <!-- 遊戲資訊和控制區 -->
+        <div class="bg-white p-4 rounded-xl shadow-lg mb-8 flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
+            <div id="status" class="text-xl font-medium text-gray-700">
+                嘗試次數: <span id="attempts" class="text-indigo-600">0</span>
+            </div>
+            <button id="reset-button" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-lg shadow-md transition duration-150 ease-in-out transform hover:scale-105">
+                重新開始
+            </button>
+            <div id="matched-count" class="text-xl font-medium text-gray-700">
+                已配對: <span id="matches" class="text-green-600">0</span> / 15
+            </div>
+        </div>
+
+        <!-- 遊戲網格區 -->
+        <div id="game-grid" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div id="idiom-column" class="space-y-4">
+                <h2 class="text-2xl font-semibold text-center text-gray-700 mb-4 border-b pb-2">成語 (Idioms)</h2>
+                <!-- 成語卡片將會渲染在這裡 -->
+            </div>
+            <div id="explanation-column" class="space-y-4">
+                <h2 class="text-2xl font-semibold text-center text-gray-700 mb-4 border-b pb-2">解釋 (Explanations)</h2>
+                <!-- 解釋卡片將會渲染在這裡 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 遊戲結束彈窗 (Modal) -->
+    <div id="modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 p-4" onclick="hideModal()">
+        <div class="bg-white p-8 rounded-xl shadow-2xl max-w-sm w-full text-center transform scale-100 transition-all duration-300" onclick="event.stopPropagation()">
+            <h3 class="text-3xl font-bold text-indigo-600 mb-4">恭喜您！</h3>
+            <p class="text-xl text-gray-700 mb-6">您成功完成了所有配對！</p>
+            <p class="text-lg text-gray-600 mb-6">總共嘗試了 <span id="final-attempts" class="font-bold text-indigo-600"></span> 次。</p>
+            <button class="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-6 rounded-lg transition duration-150" onclick="initGame(); hideModal();">
+                再來一局
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // 遊戲數據：成語和解釋
+        const idiomData = [
+            { id: 1, text: "一目十行", match: "形容閱讀速度十分快速。" },
+            { id: 2, text: "目不識丁", match: "比喻不識字或毫無學問。" },
+            { id: 3, text: "耳目一新", match: "形容所見所聞都有一種新奇、清新的感覺。" },
+            { id: 4, text: "目不轉睛", match: "眼珠不轉地盯著看，形容注意力高度集中。" },
+            { id: 5, text: "眉開眼笑", match: "形容愉悅欣喜的神情。" },
+            { id: 6, text: "目定口呆", match: "形容受驚或受窘以致神情呆呆的樣子。" },
+            { id: 7, text: "目中無人", match: "形容非常自大。" },
+            { id: 8, text: "賞心悅目", match: "形容情景美好，使心情都感到快樂舒暢。" },
+            { id: 9, text: "口蜜腹劍", match: "比喻一個人說得好聽，卻內心陰險，處處想陷害別人。" },
+            { id: 10, text: "異口同聲", match: "不同的人說出同樣的話，形容人們的意見完全一致。" },
+            { id: 11, text: "禍從口出", match: "比喻說錯了話惹來災禍，強調言語必須謹慎。" },
+            { id: 12, text: "啞口無言", match: "形容遭人質問或駁斥時沉默不語或無言以對。" },
+            { id: 13, text: "苦口婆心", match: "形容以懇切真摯的態度，竭力勸告他人。" },
+            { id: 14, text: "心平氣和", match: "形容心情平靜，態度溫和。" },
+            { id: 15, text: "心服口服", match: "心裏和嘴上都信服，形容真心服氣或認輸。" },
+        ];
+
+        let state = {
+            attempts: 0,
+            matches: 0,
+            selectedIdiom: null,      // { id: number, element: HTMLElement }
+            selectedExplanation: null, // { id: number, element: HTMLElement }
+            isChecking: false,        // Flag to prevent clicks during check delay
+        };
+
+        // DOM 元素
+        const idiomColumn = document.getElementById('idiom-column');
+        const explanationColumn = document.getElementById('explanation-column');
+        const attemptsDisplay = document.getElementById('attempts');
+        const matchesDisplay = document.getElementById('matches');
+        const resetButton = document.getElementById('reset-button');
+        const modal = document.getElementById('modal');
+        const finalAttemptsDisplay = document.getElementById('final-attempts');
+
+        /**
+         * Fisher-Yates (Knuth) 洗牌演算法
+         * @param {Array} array 要洗牌的陣列
+         * @returns {Array} 洗牌後的陣列
+         */
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex !== 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [
+                    array[randomIndex], array[currentIndex]
+                ];
+            }
+            return array;
+        }
+
+        /**
+         * 創建卡片元素
+         * @param {string} type 卡片類型: 'idiom' 或 'explanation'
+         * @param {number} id 數據 ID (用於配對邏輯)
+         * @param {string} content 顯示的文本內容
+         * @returns {HTMLElement} 創建的卡片 DOM 元素
+         */
+        function createCard(type, id, content) {
+            const card = document.createElement('div');
+            card.className = `card bg-white p-4 rounded-xl text-lg font-medium text-gray-800 border-2 border-gray-200 transition duration-300 transform hover:bg-gray-50 text-center flex items-center justify-center ${type === 'explanation' ? 'min-h-[100px]' : ''}`;
+            card.innerText = content;
+            card.dataset.id = id;
+            card.dataset.type = type;
+            card.onclick = () => handleCardClick(card);
+            return card;
+        }
+
+        /**
+         * 處理卡片點擊事件
+         * @param {HTMLElement} card 被點擊的卡片元素
+         */
+        function handleCardClick(card) {
+            if (state.isChecking || card.classList.contains('matched')) return;
+
+            const type = card.dataset.type;
+            const id = parseInt(card.dataset.id);
+
+            // 1. 處理選中/取消選中
+            if (type === 'idiom') {
+                if (state.selectedIdiom && state.selectedIdiom.element === card) {
+                    // 取消選中
+                    card.classList.remove('selected');
+                    state.selectedIdiom = null;
+                } else {
+                    // 選中新的成語
+                    if (state.selectedIdiom) state.selectedIdiom.element.classList.remove('selected');
+                    card.classList.add('selected');
+                    state.selectedIdiom = { id, element: card };
+                }
+            } else if (type === 'explanation') {
+                if (state.selectedExplanation && state.selectedExplanation.element === card) {
+                    // 取消選中
+                    card.classList.remove('selected');
+                    state.selectedExplanation = null;
+                } else {
+                    // 選中新的解釋
+                    if (state.selectedExplanation) state.selectedExplanation.element.element.classList.remove('selected');
+                    card.classList.add('selected');
+                    state.selectedExplanation = { id, element: card };
+                }
+            }
+
+            // 2. 檢查是否形成一對
+            if (state.selectedIdiom && state.selectedExplanation) {
+                state.isChecking = true;
+                state.attempts++;
+                attemptsDisplay.textContent = state.attempts;
+
+                const idiomElement = state.selectedIdiom.element;
+                const explanationElement = state.selectedExplanation.element;
+
+                // 檢查 ID 是否匹配
+                if (state.selectedIdiom.id === state.selectedExplanation.id) {
+                    // 配對成功 (Match Success)
+                    state.matches++;
+                    matchesDisplay.textContent = state.matches;
+
+                    idiomElement.classList.remove('selected');
+                    explanationElement.classList.remove('selected');
+
+                    idiomElement.classList.add('matched');
+                    explanationElement.classList.add('matched');
+
+                    // 重置選中狀態
+                    state.selectedIdiom = null;
+                    state.selectedExplanation = null;
+                    state.isChecking = false;
+
+                    // 檢查遊戲是否結束
+                    if (state.matches === idiomData.length) {
+                        showModal();
+                    }
+
+                } else {
+                    // 配對失敗 (Match Failure)
+                    idiomElement.classList.add('incorrect');
+                    explanationElement.classList.add('incorrect');
+
+                    setTimeout(() => {
+                        // 移除錯誤標記和選中狀態
+                        idiomElement.classList.remove('incorrect', 'selected');
+                        explanationElement.classList.remove('incorrect', 'selected');
+
+                        // 重置選中狀態
+                        state.selectedIdiom = null;
+                        state.selectedExplanation = null;
+                        state.isChecking = false;
+                    }, 800);
+                }
+            }
+        }
+
+        /**
+         * 初始化或重新開始遊戲
+         */
+        function initGame() {
+            // 重置狀態
+            state.attempts = 0;
+            state.matches = 0;
+            state.selectedIdiom = null;
+            state.selectedExplanation = null;
+            state.isChecking = false;
+
+            attemptsDisplay.textContent = state.attempts;
+            matchesDisplay.textContent = state.matches;
+
+            // 清空卡片欄位
+            idiomColumn.innerHTML = '<h2 class="text-2xl font-semibold text-center text-gray-700 mb-4 border-b pb-2">成語 (Idioms)</h2>';
+            explanationColumn.innerHTML = '<h2 class="text-2xl font-semibold text-center text-gray-700 mb-4 border-b pb-2">解釋 (Explanations)</h2>';
+
+            // 準備數據
+            const idiomCards = idiomData.map(item => ({ id: item.id, content: item.text }));
+            const explanationCards = idiomData.map(item => ({ id: item.id, content: item.match }));
+
+            // 獨立洗牌
+            shuffle(idiomCards);
+            shuffle(explanationCards);
+
+            // 渲染卡片
+            idiomCards.forEach(item => {
+                const card = createCard('idiom', item.id, item.content);
+                idiomColumn.appendChild(card);
+            });
+
+            explanationCards.forEach(item => {
+                const card = createCard('explanation', item.id, item.content);
+                explanationColumn.appendChild(card);
+            });
+        }
+
+        /**
+         * 顯示遊戲結束彈窗
+         */
+        function showModal() {
+            finalAttemptsDisplay.textContent = state.attempts;
+            modal.classList.remove('hidden');
+        }
+
+        /**
+         * 隱藏遊戲結束彈窗
+         */
+        function hideModal() {
+            modal.classList.add('hidden');
+        }
+
+        // 綁定重新開始按鈕事件
+        resetButton.onclick = initGame;
+
+        // 頁面載入後立即初始化遊戲
+        window.onload = initGame;
+    </script>
+</body>
+</html>
